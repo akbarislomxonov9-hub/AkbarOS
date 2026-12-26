@@ -75,6 +75,13 @@ export interface Translations {
       about: string;
       projects: string;
       bots: string;
+      chrome: string;
+      playMarket: string;
+      files: string;
+      notepad: string;
+      calculator: string;
+      paint: string;
+      calendar: string;
       terminal: string;
       mail: string;
       game: string;

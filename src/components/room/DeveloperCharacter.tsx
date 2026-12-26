@@ -162,33 +162,44 @@ export function DeveloperCharacter({
       faceMatRef.current.needsUpdate = true;
     }
 
-    // Left arm types gently
+    // Left arm types gently (negative Z angles arm slightly outward away from torso)
     if (leftArmRef.current) {
-      const typeL = reducedMotion ? 0 : isWaving ? 0 : Math.sin(elapsed * 11) * 0.075;
+      const typeL = reducedMotion ? 0 : isWaving ? 0 : Math.sin(elapsed * 11) * 0.06;
       leftArmRef.current.rotation.x = THREE.MathUtils.damp(
         leftArmRef.current.rotation.x,
-        isWaving ? -0.35 : -0.95 + typeL,
+        isWaving ? -0.2 : -0.92 + typeL,
+        7,
+        dt
+      );
+      leftArmRef.current.rotation.z = THREE.MathUtils.damp(
+        leftArmRef.current.rotation.z,
+        isWaving ? -0.12 : -0.09,
         7,
         dt
       );
     }
 
-    // Right arm waves enthusiastically when clicked, otherwise types
+    // Right arm waves cleanly OUTWARD (+X) beside the shoulder, never clipping into the head
     if (rightArmRef.current && rightForearmRef.current) {
       if (isWaving) {
-        const wave = reducedMotion ? 0.25 : Math.sin(elapsed * 9.5) * 0.36;
-        rightArmRef.current.rotation.x = THREE.MathUtils.damp(rightArmRef.current.rotation.x, -0.3, 7, dt);
-        rightArmRef.current.rotation.z = THREE.MathUtils.damp(rightArmRef.current.rotation.z, -2.15, 7, dt);
-        rightForearmRef.current.rotation.z = wave;
+        const wave = reducedMotion ? 0.25 : 0.28 + Math.sin(elapsed * 9) * 0.24;
+        rightArmRef.current.rotation.x = THREE.MathUtils.damp(rightArmRef.current.rotation.x, -0.22, 7, dt);
+        rightArmRef.current.rotation.z = THREE.MathUtils.damp(rightArmRef.current.rotation.z, 2.08, 7, dt);
+        rightForearmRef.current.rotation.z = THREE.MathUtils.damp(
+          rightForearmRef.current.rotation.z,
+          wave,
+          12,
+          dt
+        );
       } else {
-        const typeR = reducedMotion ? 0 : Math.cos(elapsed * 11.4 + 0.8) * 0.075;
+        const typeR = reducedMotion ? 0 : Math.cos(elapsed * 11.4 + 0.8) * 0.06;
         rightArmRef.current.rotation.x = THREE.MathUtils.damp(
           rightArmRef.current.rotation.x,
-          -0.95 + typeR,
+          -0.92 + typeR,
           7,
           dt
         );
-        rightArmRef.current.rotation.z = THREE.MathUtils.damp(rightArmRef.current.rotation.z, -0.1, 7, dt);
+        rightArmRef.current.rotation.z = THREE.MathUtils.damp(rightArmRef.current.rotation.z, 0.09, 7, dt);
         rightForearmRef.current.rotation.z = THREE.MathUtils.damp(rightForearmRef.current.rotation.z, 0, 7, dt);
       }
     }

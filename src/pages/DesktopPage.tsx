@@ -23,6 +23,13 @@ import { HiddenStar } from '../components/effects/HiddenStar';
 const LazyAboutApp = lazy(() => import('../components/desktop/apps/AboutApp'));
 const LazyProjectsApp = lazy(() => import('../components/desktop/apps/ProjectsApp'));
 const LazyBotsApp = lazy(() => import('../components/desktop/apps/BotsApp'));
+const LazyChromeApp = lazy(() => import('../components/desktop/apps/ChromeApp'));
+const LazyPlayMarketApp = lazy(() => import('../components/desktop/apps/PlayMarketApp'));
+const LazyFilesApp = lazy(() => import('../components/desktop/apps/FilesApp'));
+const LazyNotepadApp = lazy(() => import('../components/desktop/apps/NotepadApp'));
+const LazyCalculatorApp = lazy(() => import('../components/desktop/apps/CalculatorApp'));
+const LazyPaintApp = lazy(() => import('../components/desktop/apps/PaintApp'));
+const LazyCalendarApp = lazy(() => import('../components/desktop/apps/CalendarApp'));
 const LazyTerminalApp = lazy(() => import('../components/desktop/apps/TerminalApp'));
 const LazyMailApp = lazy(() => import('../components/desktop/apps/MailApp'));
 const LazyGameApp = lazy(() => import('../components/desktop/apps/GameApp'));
@@ -107,6 +114,7 @@ export function DesktopPage() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [chromeIncomingUrl, setChromeIncomingUrl] = useState<{ url: string; nonce: number } | null>(null);
   const zCounterRef = useRef(20);
 
   useEffect(() => {
@@ -238,6 +246,14 @@ export function DesktopPage() {
     if (willEnable) playOsSound('click', true);
   }, [soundEnabled, toggleSound]);
 
+  const openUrlInChrome = useCallback(
+    (url: string) => {
+      setChromeIncomingUrl({ url, nonce: Date.now() });
+      openApp('chrome');
+    },
+    [openApp]
+  );
+
   const renderAppContent = (id: AppId) => {
     switch (id) {
       case 'about':
@@ -246,6 +262,30 @@ export function DesktopPage() {
         return <LazyProjectsApp />;
       case 'bots':
         return <LazyBotsApp />;
+      case 'chrome':
+        return (
+          <LazyChromeApp
+            renderOsApp={(appId) => (
+              <Suspense fallback={<AppLoadingFallback label={t.desktop.appsContent.loadingApp} />}>
+                {renderAppContent(appId)}
+              </Suspense>
+            )}
+            onOpenOsApp={(appId) => openApp(appId)}
+            incomingUrl={chromeIncomingUrl}
+          />
+        );
+      case 'playMarket':
+        return <LazyPlayMarketApp onOpenInChrome={openUrlInChrome} />;
+      case 'files':
+        return <LazyFilesApp />;
+      case 'notepad':
+        return <LazyNotepadApp />;
+      case 'calculator':
+        return <LazyCalculatorApp />;
+      case 'paint':
+        return <LazyPaintApp />;
+      case 'calendar':
+        return <LazyCalendarApp />;
       case 'terminal':
         return <LazyTerminalApp />;
       case 'mail':
