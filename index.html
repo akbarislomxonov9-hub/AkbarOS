@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="uz" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Akbar OS — Akbar Islomxonov | Frontend Developer</title>
+    <meta
+      name="description"
+      content="Akbar OS is an interactive browser-based portfolio by Frontend Developer Akbar Islomxonov featuring a 3D room, desktop OS, projects, bots, and terminal."
+    />
+    <meta name="keywords" content="Akbar OS, Akbar Islomxonov, Frontend Developer, React, TypeScript, Three.js, Portfolio" />
+    <meta name="author" content="Akbar Islomxonov" />
+    <meta name="theme-color" content="#080B14" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Akbar OS" />
+    <meta property="og:title" content="Akbar OS — Akbar Islomxonov | Frontend Developer" />
+    <meta
+      property="og:description"
+      content="Explore Akbar OS: a neon 3D developer room and interactive browser desktop portfolio built with React, TypeScript, and Three.js."
+    />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Akbar OS — Akbar Islomxonov | Frontend Developer" />
+    <meta
+      name="twitter:description"
+      content="Interactive browser OS portfolio by Frontend Developer Akbar Islomxonov. Building the Digital Future."
+    />
+
+    <!-- Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Akbar OS",
+        "applicationCategory": "PortfolioApplication",
+        "operatingSystem": "All",
+        "description": "Interactive browser-based operating system portfolio created by Frontend Developer Akbar Islomxonov.",
+        "author": {
+          "@type": "Person",
+          "name": "Akbar Islomxonov",
+          "jobTitle": "Frontend Developer"
+        }
+      }
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('akbar_os_theme');
+          if (saved === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+          var lang = localStorage.getItem('akbar_os_lang');
+          if (lang === 'uz' || lang === 'en' || lang === 'ru') {
+            document.documentElement.lang = lang;
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
