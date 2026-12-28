@@ -104,50 +104,73 @@ export function DeskSetup({
         <meshStandardMaterial color="#0D121F" roughness={0.38} metalness={0.75} />
       </mesh>
 
-      {/* Extended Desk Mat */}
-      <mesh position={[0.06, 0.785, -1.43]} receiveShadow={receiveShadows}>
-        <boxGeometry args={[1.38, 0.01, 0.48]} />
+      {/* Extended Desk Mat (flush inside front desk edge z = -1.125) */}
+      <mesh position={[0.04, 0.785, -1.37]} receiveShadow={receiveShadows}>
+        <boxGeometry args={[1.44, 0.01, 0.48]} />
         <meshStandardMaterial color="#101729" roughness={0.92} metalness={0.05} />
       </mesh>
+      {/* Subtle neon stitched desk mat border */}
+      <mesh position={[0.04, 0.791, -1.133]}>
+        <boxGeometry args={[1.42, 0.004, 0.008]} />
+        <meshStandardMaterial
+          color="#20C8E5"
+          emissive="#20C8E5"
+          emissiveIntensity={isDay ? 0.2 : 0.9}
+        />
+      </mesh>
 
-      {/* Mechanical Keyboard */}
+      {/* Mechanical Keyboard (centered at x=0, z=-1.32; keycap top at y=0.834) */}
       <group
-        position={[-0.08, 0.79, -1.44]}
+        position={[0, 0.79, -1.32]}
         onPointerOver={(e) => {
           e.stopPropagation();
           handleEnter('keyboard', t.room.items.keyboard);
         }}
         onPointerOut={handleLeave}
       >
-        <mesh position={[0, 0.015, 0]} castShadow={castShadows}>
-          <boxGeometry args={[0.56, 0.03, 0.2]} />
+        <mesh position={[0, 0.016, 0]} castShadow={castShadows}>
+          <boxGeometry args={[0.56, 0.032, 0.21]} />
           <meshStandardMaterial
-            color="#1E2538"
-            roughness={0.4}
-            metalness={0.4}
+            color="#1B2336"
+            roughness={0.38}
+            metalness={0.44}
             emissive={hovered === 'keyboard' ? '#7667FF' : '#000000'}
-            emissiveIntensity={hovered === 'keyboard' ? 0.3 : 0}
+            emissiveIntensity={hovered === 'keyboard' ? 0.35 : 0}
           />
         </mesh>
-        {/* Keycap rows with subtle neon underglow */}
-        {[-0.06, -0.02, 0.02, 0.06].map((kz, ri) => (
-          <mesh key={ri} position={[0, 0.033, kz]}>
-            <boxGeometry args={[0.5, 0.014, 0.028]} />
-            <meshStandardMaterial
-              color={ri % 2 === 0 ? '#2D3752' : '#252F47'}
-              emissive={ri % 2 === 0 ? '#7667FF' : '#20C8E5'}
-              emissiveIntensity={hovered === 'keyboard' ? 0.85 : isDay ? 0.1 : 0.38}
-              roughness={0.55}
-            />
-          </mesh>
+        {/* Subtle wrist rest strip flush in front */}
+        <mesh position={[0, 0.012, 0.145]} receiveShadow={receiveShadows}>
+          <boxGeometry args={[0.54, 0.022, 0.07]} />
+          <meshStandardMaterial color="#121826" roughness={0.86} metalness={0.06} />
+        </mesh>
+        {/* Keycap rows with neon underglow (top surface y = 0.79 + 0.044 = 0.834) */}
+        {[-0.066, -0.024, 0.018, 0.06].map((kz, ri) => (
+          <group key={ri} position={[0, 0.036, kz]}>
+            <mesh>
+              <boxGeometry args={[0.5, 0.016, 0.03]} />
+              <meshStandardMaterial
+                color={ri % 2 === 0 ? '#2C3654' : '#232D46'}
+                emissive={ri % 2 === 0 ? '#7667FF' : '#20C8E5'}
+                emissiveIntensity={hovered === 'keyboard' ? 0.95 : isDay ? 0.14 : 0.44}
+                roughness={0.5}
+              />
+            </mesh>
+            {/* Subtle keycap grid dividers */}
+            {[-0.19, -0.11, -0.03, 0.05, 0.13, 0.2].map((kx) => (
+              <mesh key={kx} position={[kx, 0.0085, 0]}>
+                <boxGeometry args={[0.004, 0.003, 0.03]} />
+                <meshBasicMaterial color="#0A0E1B" />
+              </mesh>
+            ))}
+          </group>
         ))}
       </group>
 
-      {/* Wireless Mouse */}
-      <group position={[0.48, 0.79, -1.42]}>
+      {/* Wireless Mouse (cleanly beside keyboard on the desk mat) */}
+      <group position={[0.48, 0.79, -1.31]}>
         <mesh position={[0, 0.02, 0]} scale={[0.85, 0.65, 1.35]} castShadow={castShadows}>
-          <sphereGeometry args={[0.042, 12, 10]} />
-          <meshStandardMaterial color="#1E263B" roughness={0.35} metalness={0.35} />
+          <sphereGeometry args={[0.042, 14, 12]} />
+          <meshStandardMaterial color="#1E263B" roughness={0.34} metalness={0.38} />
         </mesh>
         <mesh position={[0, 0.044, -0.02]}>
           <boxGeometry args={[0.01, 0.008, 0.026]} />

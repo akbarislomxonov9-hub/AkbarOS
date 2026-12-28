@@ -43,6 +43,8 @@ export const en: Translations = {
     lampToDay: 'Day mode',
     lampToNight: 'Night mode',
     waveButton: 'Say hi',
+    windowView: 'Look outside',
+    backToDesk: 'Back to desk',
     clickPrompt: 'Click',
     greeting: "Hi, I'm Akbar",
     webglFallbackTitle: '3D view is unavailable',

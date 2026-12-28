@@ -43,6 +43,8 @@ export const ru: Translations = {
     lampToDay: 'Дневной режим',
     lampToNight: 'Ночной режим',
     waveButton: 'Поздороваться',
+    windowView: 'Смотреть на улицу',
+    backToDesk: 'К столу',
     clickPrompt: 'Нажмите',
     greeting: 'Привет, я Акбар',
     webglFallbackTitle: '3D режим недоступен',

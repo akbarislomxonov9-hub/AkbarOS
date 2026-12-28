@@ -43,6 +43,8 @@ export const uz: Translations = {
     lampToDay: 'Kun rejimi',
     lampToNight: 'Tun rejimi',
     waveButton: 'Salomlashish',
+    windowView: 'Ko‘chani ko‘rish',
+    backToDesk: 'Xonaga qaytish',
     clickPrompt: 'Bosing',
     greeting: 'Salom, men Akbarman',
     webglFallbackTitle: '3D rejim mavjud emas',

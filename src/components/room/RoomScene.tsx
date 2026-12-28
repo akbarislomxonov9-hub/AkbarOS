@@ -7,6 +7,7 @@ import { RoomShell } from './RoomShell';
 import { WindowCityRain } from './WindowCityRain';
 import { WallShelf } from './WallShelf';
 import { DeskSetup } from './DeskSetup';
+import { RoomAccessories } from './RoomAccessories';
 import { MonitorScreens } from './MonitorScreens';
 import { DeveloperCharacter } from './DeveloperCharacter';
 import { detectWebGLCapabilities } from '../../utils/webgl';
@@ -14,9 +15,11 @@ import { detectWebGLCapabilities } from '../../utils/webgl';
 export interface RoomSceneProps {
   isDay: boolean;
   isWaving: boolean;
+  viewMode: 'room' | 'window';
   reducedMotion: boolean;
   onToggleDayNight: () => void;
   onCharacterClick: () => void;
+  onWindowClick: () => void;
   onHoverChange: (label: string | null) => void;
   onEnterDesktop: () => void;
   onContextLost: () => void;
@@ -26,9 +29,11 @@ export interface RoomSceneProps {
 export default function RoomScene({
   isDay,
   isWaving,
+  viewMode,
   reducedMotion,
   onToggleDayNight,
   onCharacterClick,
+  onWindowClick,
   onHoverChange,
   onEnterDesktop,
   onContextLost,
@@ -60,7 +65,7 @@ export default function RoomScene({
       className="h-full w-full touch-none"
       shadows={castShadows}
       dpr={dpr}
-      camera={{ fov: caps.isMobile ? 54 : 44, near: 0.1, far: 45, position: [3.35, 2.55, 4.85] }}
+      camera={{ fov: caps.isMobile ? 54 : 44, near: 0.1, far: 55, position: [3.35, 2.55, 4.85] }}
       gl={{
         antialias: !caps.isSoftwareGl,
         powerPreference: 'high-performance',
@@ -90,6 +95,9 @@ export default function RoomScene({
         isDay={isDay}
         reducedMotion={reducedMotion}
         isMobile={caps.isMobile}
+        isWindowView={viewMode === 'window'}
+        onWindowClick={onWindowClick}
+        onHoverChange={onHoverChange}
       />
 
       <WallShelf isDay={isDay} onHoverChange={onHoverChange} />
@@ -99,6 +107,13 @@ export default function RoomScene({
         reducedMotion={reducedMotion}
         onToggleDayNight={onToggleDayNight}
         onHoverChange={onHoverChange}
+        castShadows={castShadows}
+        receiveShadows={castShadows}
+      />
+
+      <RoomAccessories
+        isDay={isDay}
+        reducedMotion={reducedMotion}
         castShadows={castShadows}
         receiveShadows={castShadows}
       />
@@ -121,6 +136,7 @@ export default function RoomScene({
       <CameraRig
         reducedMotion={reducedMotion}
         isSoftwareGl={caps.isSoftwareGl}
+        viewMode={viewMode}
         zoomTarget={zoomTarget}
         onZoomComplete={onEnterDesktop}
       />

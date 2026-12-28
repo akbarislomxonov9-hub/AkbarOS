@@ -35,6 +35,8 @@ export interface Translations {
     lampToDay: string;
     lampToNight: string;
     waveButton: string;
+    windowView: string;
+    backToDesk: string;
     clickPrompt: string;
     greeting: string;
     webglFallbackTitle: string;

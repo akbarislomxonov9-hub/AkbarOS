@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Hand, Monitor, Moon, Sun, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Eye, Hand, Monitor, Moon, Sun, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { usePrefersReducedMotion } from '../hooks/useReducedMotion';
@@ -59,6 +59,7 @@ export function RoomPage() {
   const [loadPct, setLoadPct] = useState(12);
   const [isDay, setIsDay] = useState(theme === 'light');
   const [isWaving, setIsWaving] = useState(false);
+  const [viewMode, setViewMode] = useState<'room' | 'window'>('room');
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
   const waveTimerRef = useRef<number | null>(null);
 
@@ -95,12 +96,19 @@ export function RoomPage() {
   }, []);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && viewMode === 'window') {
+        setViewMode('room');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('keydown', onKeyDown);
       if (waveTimerRef.current) {
         window.clearTimeout(waveTimerRef.current);
       }
     };
-  }, []);
+  }, [viewMode]);
 
   const handleEnterDesktop = useCallback(() => {
     navigate('/desktop');
@@ -158,9 +166,11 @@ export function RoomPage() {
             <LazyRoomScene
               isDay={isDay}
               isWaving={isWaving}
+              viewMode={viewMode}
               reducedMotion={prefersReduced}
               onToggleDayNight={() => setIsDay((prev) => !prev)}
               onCharacterClick={handleCharacterClick}
+              onWindowClick={() => setViewMode('window')}
               onHoverChange={setHoveredLabel}
               onEnterDesktop={handleEnterDesktop}
               onContextLost={handleContextLost}
@@ -239,6 +249,19 @@ export function RoomPage() {
                 <Sun className="h-3.5 w-3.5 text-[#FDE68A]" aria-hidden="true" />
               )}
               <span>{isDay ? t.room.lampToNight : t.room.lampToDay}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode((prev) => (prev === 'window' ? 'room' : 'window'))}
+              className={`inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#20C8E5] sm:px-3.5 ${
+                viewMode === 'window'
+                  ? 'bg-[#20C8E5]/20 text-[#20C8E5] ring-1 ring-[#20C8E5]/45'
+                  : 'text-[#E2E8F8] hover:bg-white/10'
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5 text-[#20C8E5]" aria-hidden="true" />
+              <span>{viewMode === 'window' ? t.room.backToDesk : t.room.windowView}</span>
             </button>
 
             <button

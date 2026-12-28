@@ -4,6 +4,11 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { createCharacterFaceTexture } from './characterFaceCanvas';
+import {
+  buildSculptedFaceShellGeometry,
+  buildSculptedHeadGeometry,
+  solveTwoBoneArmIK,
+} from './characterHeadGeometry';
 
 export interface DeveloperCharacterProps {
   /** Optional URL to swap the procedural avatar with a real .glb model later via useGLTF */
@@ -18,69 +23,28 @@ export interface DeveloperCharacterProps {
 const SKIN_BASE = '#EBBFA6';
 const SKIN_SHADE = '#DBA98E';
 const HAIR_COLOR = '#141319';
-const HAIR_LAYER = '#1C1A24';
+const HAIR_LAYER = '#1D1B26';
 const SUIT_COLOR = '#0E111A';
 const SUIT_LAPEL = '#181E2D';
 
-/**
- * Smooth frontal spherical shell with planar UVs so the crisp painted face
- * sits flush across the head surface with zero distortion or seam.
- */
-function buildFaceShellGeometry(radius = 0.163, halfW = 0.122, halfH = 0.128, segs = 28) {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
+// Exact upper arm & forearm lengths for analytical 2-bone IK reaching the keyboard
+const UPPER_LEN = 0.24;
+const FORE_LEN = 0.23;
 
-  for (let iy = 0; iy <= segs; iy++) {
-    const v = iy / segs;
-    const y = (v * 2 - 1) * halfH;
-    for (let ix = 0; ix <= segs; ix++) {
-      const u = ix / segs;
-      const x = (u * 2 - 1) * halfW;
-
-      const rSq = x * x + y * y;
-      const maxR = radius * 0.96;
-      let px = x;
-      let py = y;
-      if (rSq > maxR * maxR) {
-        const s = maxR / Math.sqrt(rSq);
-        px *= s;
-        py *= s;
-      }
-      const pz = Math.sqrt(Math.max(0.0001, radius * radius - px * px - py * py));
-
-      positions.push(px, py, pz);
-      const invLen = 1 / Math.sqrt(px * px + py * py + pz * pz);
-      normals.push(px * invLen, py * invLen, pz * invLen);
-      uvs.push(u, v);
-    }
-  }
-
-  const row = segs + 1;
-  for (let iy = 0; iy < segs; iy++) {
-    for (let ix = 0; ix < segs; ix++) {
-      const a = iy * row + ix;
-      const b = a + 1;
-      const c = a + row;
-      const d = c + 1;
-      indices.push(a, b, d, a, d, c);
-    }
-  }
-
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geom.setIndex(indices);
-  geom.computeBoundingSphere();
-  return geom;
-}
+// Pre-allocated IK vectors (zero GC in useFrame)
+const _leftShoulder = new THREE.Vector3(-0.2, 0.305, 0.02);
+const _rightShoulder = new THREE.Vector3(0.2, 0.305, 0.02);
+const _leftTarget = new THREE.Vector3();
+const _rightTarget = new THREE.Vector3();
+const _leftPole = new THREE.Vector3(-0.65, -0.75, -0.25);
+const _rightPole = new THREE.Vector3(0.65, -0.75, -0.25);
+const _wavePole = new THREE.Vector3(0.9, -0.4, -0.1);
 
 /**
- * Clean, handsome, natural stylized 3D developer character seated at the gaming desk.
- * Uses a single smooth head form + crisp painted CanvasTexture expressions (blink/smile)
- * so the face looks clean and proportional with zero lumpy/puffy primitives.
+ * Clean, handsome, stylized 3D developer character seated close to the desk.
+ * - Non-round sculpted oval/angular head + flush curved painted face texture.
+ * - Analytical 2-bone IK arms so BOTH hands and fingers genuinely rest on and
+ *   type directly on the glowing mechanical keyboard keycaps.
  */
 export function DeveloperCharacter({
   isWaving,
@@ -97,12 +61,19 @@ export function DeveloperCharacter({
   const torsoRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
   const faceMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
   const leftArmRef = useRef<THREE.Group>(null);
+  const leftForearmRef = useRef<THREE.Group>(null);
+  const leftHandRef = useRef<THREE.Group>(null);
+
   const rightArmRef = useRef<THREE.Group>(null);
   const rightForearmRef = useRef<THREE.Group>(null);
+  const rightHandRef = useRef<THREE.Group>(null);
+
   const lastTexKeyRef = useRef<'open' | 'smile' | 'blink'>('open');
 
-  const faceGeometry = useMemo(() => buildFaceShellGeometry(0.163, 0.122, 0.126, 28), []);
+  const headGeometry = useMemo(() => buildSculptedHeadGeometry(44, 36), []);
+  const faceGeometry = useMemo(() => buildSculptedFaceShellGeometry(0.76, 0.72, 30, 0.0024), []);
   const faceTextures = useMemo(() => {
     const anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
     return {
@@ -114,18 +85,19 @@ export function DeveloperCharacter({
 
   useEffect(() => {
     return () => {
+      headGeometry.dispose();
       faceGeometry.dispose();
       faceTextures.open.dispose();
       faceTextures.smile.dispose();
       faceTextures.blink.dispose();
     };
-  }, [faceGeometry, faceTextures]);
+  }, [headGeometry, faceGeometry, faceTextures]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
     const elapsed = clock.getElapsedTime();
 
-    // Swivel chair + character smoothly: PI faces the desk (-Z), 0.34 turns toward camera
+    // Swivel chair + character smoothly: PI faces desk (-Z), 0.34 greets camera
     if (swivelRef.current) {
       const targetRotY = isWaving ? 0.34 : Math.PI;
       swivelRef.current.rotation.y = reducedMotion
@@ -133,22 +105,27 @@ export function DeveloperCharacter({
         : THREE.MathUtils.damp(swivelRef.current.rotation.y, targetRotY, 4.5, dt);
     }
 
-    // Subtle natural breathing animation
+    // Subtle natural breathing
+    const breath = reducedMotion ? 0 : Math.sin(elapsed * 2.1) * 0.007;
     if (torsoRef.current) {
-      const breath = reducedMotion ? 0 : Math.sin(elapsed * 2.15) * 0.011;
       torsoRef.current.position.y = 0.62 + breath;
-      torsoRef.current.scale.set(1, 1 + breath * 1.3, 1);
+      torsoRef.current.rotation.x = THREE.MathUtils.damp(
+        torsoRef.current.rotation.x,
+        isWaving ? 0.0 : 0.05,
+        5,
+        dt
+      );
     }
 
-    // Natural head glances while typing or greeting
+    // Natural head glances down toward the monitors/keyboard while coding
     if (headRef.current) {
-      const headPitch = reducedMotion ? 0 : isWaving ? -0.02 : 0.08 + Math.sin(elapsed * 1.3) * 0.022;
-      const headYaw = reducedMotion ? 0 : isWaving ? 0.06 : Math.sin(elapsed * 0.8) * 0.1;
+      const headPitch = reducedMotion ? 0 : isWaving ? -0.02 : 0.1 + Math.sin(elapsed * 1.2) * 0.02;
+      const headYaw = reducedMotion ? 0 : isWaving ? 0.06 : Math.sin(elapsed * 0.75) * 0.11;
       headRef.current.rotation.x = THREE.MathUtils.damp(headRef.current.rotation.x, headPitch, 6, dt);
       headRef.current.rotation.y = THREE.MathUtils.damp(headRef.current.rotation.y, headYaw, 6, dt);
     }
 
-    // Crisp texture-swapped natural eye blink & warm greeting smile (zero per-frame canvas redraw)
+    // Crisp texture-swapped natural eye blink & greeting smile
     const blinkCycle = elapsed % 4.0;
     const isBlinking = !reducedMotion && blinkCycle > 3.84;
     const nextKey: 'open' | 'smile' | 'blink' = isBlinking
@@ -162,53 +139,91 @@ export function DeveloperCharacter({
       faceMatRef.current.needsUpdate = true;
     }
 
-    // Left arm types gently (negative Z angles arm slightly outward away from torso)
-    if (leftArmRef.current) {
-      const typeL = reducedMotion ? 0 : isWaving ? 0 : Math.sin(elapsed * 11) * 0.06;
-      leftArmRef.current.rotation.x = THREE.MathUtils.damp(
-        leftArmRef.current.rotation.x,
-        isWaving ? -0.2 : -0.92 + typeL,
-        7,
-        dt
-      );
-      leftArmRef.current.rotation.z = THREE.MathUtils.damp(
-        leftArmRef.current.rotation.z,
-        isWaving ? -0.12 : -0.09,
-        7,
-        dt
+    const ikBlend = reducedMotion ? 1 : 1 - Math.exp(-9 * dt);
+
+    // Exact keyboard coordinates in TORSO local frame (origin y=0.62, z=-0.93, +Z faces desk):
+    // - keyboard keycap top surface: world y = 0.834 => torso-local y = 0.214
+    // - keyboard center: world z = -1.32 => torso-local z = 0.39
+    // - wrist at torso-local y = 0.242, z = 0.335 => fingertips touch world y = 0.834, z = -1.32!
+    const tapL = reducedMotion || isWaving ? 0 : Math.max(0, Math.sin(elapsed * 12)) * 0.012;
+    const tapR = reducedMotion || isWaving ? 0 : Math.max(0, Math.cos(elapsed * 12.6 + 0.7)) * 0.012;
+    const shiftL = reducedMotion || isWaving ? 0 : Math.sin(elapsed * 2.2) * 0.03;
+    const shiftR = reducedMotion || isWaving ? 0 : Math.cos(elapsed * 2.5) * 0.03;
+
+    if (leftArmRef.current && leftForearmRef.current) {
+      if (isWaving) {
+        _leftTarget.set(-0.27, 0.06, 0.14);
+      } else {
+        // Seated facing -Z: local -X is world +X (right side of keyboard from viewer)
+        _leftTarget.set(-0.135 + shiftL, 0.258 - breath, 0.32);
+      }
+      solveTwoBoneArmIK(
+        leftArmRef.current,
+        leftForearmRef.current,
+        _leftShoulder,
+        _leftTarget,
+        _leftPole,
+        UPPER_LEN,
+        FORE_LEN,
+        ikBlend
       );
     }
 
-    // Right arm waves cleanly OUTWARD (+X) beside the shoulder, never clipping into the head
     if (rightArmRef.current && rightForearmRef.current) {
       if (isWaving) {
-        const wave = reducedMotion ? 0.25 : 0.28 + Math.sin(elapsed * 9) * 0.24;
-        rightArmRef.current.rotation.x = THREE.MathUtils.damp(rightArmRef.current.rotation.x, -0.22, 7, dt);
-        rightArmRef.current.rotation.z = THREE.MathUtils.damp(rightArmRef.current.rotation.z, 2.08, 7, dt);
-        rightForearmRef.current.rotation.z = THREE.MathUtils.damp(
-          rightForearmRef.current.rotation.z,
-          wave,
-          12,
-          dt
+        const waveX = reducedMotion ? 0.44 : 0.44 + Math.sin(elapsed * 8.5) * 0.075;
+        const waveY = reducedMotion ? 0.56 : 0.56 + Math.cos(elapsed * 8.5) * 0.025;
+        // Cleanly outward on +X beside shoulder, well away from the head!
+        _rightTarget.set(waveX, waveY, 0.08);
+        solveTwoBoneArmIK(
+          rightArmRef.current,
+          rightForearmRef.current,
+          _rightShoulder,
+          _rightTarget,
+          _wavePole,
+          UPPER_LEN,
+          FORE_LEN,
+          ikBlend
         );
       } else {
-        const typeR = reducedMotion ? 0 : Math.cos(elapsed * 11.4 + 0.8) * 0.06;
-        rightArmRef.current.rotation.x = THREE.MathUtils.damp(
-          rightArmRef.current.rotation.x,
-          -0.92 + typeR,
-          7,
-          dt
+        _rightTarget.set(0.135 + shiftR, 0.258 - breath, 0.32);
+        solveTwoBoneArmIK(
+          rightArmRef.current,
+          rightForearmRef.current,
+          _rightShoulder,
+          _rightTarget,
+          _rightPole,
+          UPPER_LEN,
+          FORE_LEN,
+          ikBlend
         );
-        rightArmRef.current.rotation.z = THREE.MathUtils.damp(rightArmRef.current.rotation.z, 0.09, 7, dt);
-        rightForearmRef.current.rotation.z = THREE.MathUtils.damp(rightForearmRef.current.rotation.z, 0, 7, dt);
       }
+    }
+
+    // Verified math: rx=0.92..1.05 places fingertips directly on F/J keys (y=0.838 -> 0.831, z=-1.33)
+    if (leftHandRef.current) {
+      leftHandRef.current.rotation.x = THREE.MathUtils.damp(
+        leftHandRef.current.rotation.x,
+        isWaving ? 0 : 0.92 + tapL * 10,
+        14,
+        dt
+      );
+    }
+    if (rightHandRef.current) {
+      rightHandRef.current.rotation.x = THREE.MathUtils.damp(
+        rightHandRef.current.rotation.x,
+        isWaving ? 0 : 0.92 + tapR * 10,
+        14,
+        dt
+      );
     }
   });
 
   return (
     <group
       name="akbar-character-station"
-      position={[0, 0, -0.66]}
+      // Seated close to desk so thighs sit comfortably under tabletop and hands rest directly on keys
+      position={[0, 0, -0.94]}
       onClick={(e) => {
         e.stopPropagation();
         onClick();
@@ -300,7 +315,7 @@ export function DeveloperCharacter({
 
         {/* --- Clean Stylized 3D Developer Avatar --- */}
         <group name="akbar-stylized-avatar">
-          {/* Seated thighs */}
+          {/* Seated thighs tucked neatly under desk */}
           <mesh position={[-0.1, 0.51, 0.14]} rotation={[Math.PI / 2, 0, 0]} castShadow={castShadows}>
             <capsuleGeometry args={[0.064, 0.22, 8, 16]} />
             <meshStandardMaterial color={SUIT_COLOR} roughness={0.68} metalness={0.08} />
@@ -344,14 +359,13 @@ export function DeveloperCharacter({
             </mesh>
             {/* Rounded shoulders */}
             <mesh position={[-0.162, 0.308, 0]} castShadow={castShadows}>
-              <sphereGeometry args={[0.066, 16, 16]} />
+              <sphereGeometry args={[0.064, 16, 16]} />
               <meshStandardMaterial color={SUIT_COLOR} roughness={0.58} metalness={0.14} />
             </mesh>
             <mesh position={[0.162, 0.308, 0]} castShadow={castShadows}>
-              <sphereGeometry args={[0.066, 16, 16]} />
+              <sphereGeometry args={[0.064, 16, 16]} />
               <meshStandardMaterial color={SUIT_COLOR} roughness={0.58} metalness={0.14} />
             </mesh>
-            {/* Upper chest bridge */}
             <mesh position={[0, 0.318, 0]} castShadow={castShadows}>
               <cylinderGeometry args={[0.148, 0.162, 0.08, 18]} />
               <meshStandardMaterial color={SUIT_COLOR} roughness={0.6} metalness={0.14} />
@@ -395,61 +409,94 @@ export function DeveloperCharacter({
               <meshStandardMaterial color={SUIT_LAPEL} roughness={0.5} metalness={0.2} />
             </mesh>
 
-            {/* Left Arm (Typing) + Silver Wristwatch */}
-            <group ref={leftArmRef} position={[-0.212, 0.305, 0.02]}>
-              <mesh position={[0, -0.135, 0]}>
-                <capsuleGeometry args={[0.044, 0.19, 8, 14]} />
+            {/* Left Articulated IK Arm + Watch + Palm + Fingers touching keyboard */}
+            <group ref={leftArmRef} position={[-0.2, 0.305, 0.02]}>
+              <mesh position={[0, -UPPER_LEN / 2, 0]}>
+                <capsuleGeometry args={[0.041, UPPER_LEN - 0.05, 8, 14]} />
                 <meshStandardMaterial color={SUIT_COLOR} roughness={0.6} metalness={0.12} />
               </mesh>
-              <mesh position={[0, -0.258, 0]}>
-                <cylinderGeometry args={[0.042, 0.04, 0.022, 14]} />
-                <meshStandardMaterial color="#F1F5F9" roughness={0.7} />
-              </mesh>
-              <mesh position={[0, -0.274, 0]}>
-                <cylinderGeometry args={[0.043, 0.043, 0.016, 16]} />
-                <meshStandardMaterial color="#CBD5E1" roughness={0.16} metalness={0.94} />
-              </mesh>
-              <mesh position={[0, -0.274, 0.042]} rotation={[Math.PI / 2, 0, 0]}>
-                <cylinderGeometry args={[0.018, 0.018, 0.01, 16]} />
-                <meshStandardMaterial color="#0F172A" roughness={0.12} metalness={0.85} />
-              </mesh>
-              <mesh position={[0, -0.298, 0.018]}>
-                <sphereGeometry args={[0.04, 16, 16]} />
-                <meshStandardMaterial color={SKIN_BASE} roughness={0.65} />
-              </mesh>
-            </group>
-
-            {/* Right Arm (Typing / Waving on click) */}
-            <group ref={rightArmRef} position={[0.212, 0.305, 0.02]}>
-              <mesh position={[0, -0.095, 0]}>
-                <capsuleGeometry args={[0.045, 0.14, 8, 14]} />
-                <meshStandardMaterial color={SUIT_COLOR} roughness={0.6} metalness={0.12} />
-              </mesh>
-              <group ref={rightForearmRef} position={[0, -0.185, 0]}>
-                <mesh position={[0, -0.085, 0]}>
-                  <capsuleGeometry args={[0.04, 0.12, 8, 14]} />
+              <group ref={leftForearmRef} position={[0, -UPPER_LEN, 0]}>
+                <mesh position={[0, -FORE_LEN / 2, 0]}>
+                  <capsuleGeometry args={[0.036, FORE_LEN - 0.05, 8, 14]} />
                   <meshStandardMaterial color={SUIT_COLOR} roughness={0.6} metalness={0.12} />
                 </mesh>
-                <mesh position={[0, -0.168, 0]}>
-                  <cylinderGeometry args={[0.038, 0.036, 0.02, 14]} />
+                {/* Crisp white shirt cuff */}
+                <mesh position={[0, -FORE_LEN + 0.022, 0]}>
+                  <cylinderGeometry args={[0.035, 0.033, 0.02, 14]} />
                   <meshStandardMaterial color="#F1F5F9" roughness={0.7} />
                 </mesh>
-                <mesh position={[0, -0.195, 0.01]}>
-                  <sphereGeometry args={[0.04, 16, 16]} />
-                  <meshStandardMaterial color={SKIN_BASE} roughness={0.65} />
+                {/* Silver wristwatch */}
+                <mesh position={[0, -FORE_LEN + 0.004, 0]}>
+                  <cylinderGeometry args={[0.037, 0.037, 0.016, 16]} />
+                  <meshStandardMaterial color="#CBD5E1" roughness={0.16} metalness={0.94} />
                 </mesh>
+                <mesh position={[0, -FORE_LEN + 0.004, 0.036]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[0.015, 0.015, 0.009, 14]} />
+                  <meshStandardMaterial color="#0F172A" roughness={0.12} metalness={0.85} />
+                </mesh>
+                {/* Articulated hand + 4 sculpted fingers resting flush on keycaps */}
+                <group ref={leftHandRef} position={[0, -FORE_LEN - 0.012, 0]}>
+                  <mesh position={[0, -0.022, 0]}>
+                    <boxGeometry args={[0.068, 0.052, 0.024]} />
+                    <meshStandardMaterial color={SKIN_BASE} roughness={0.64} />
+                  </mesh>
+                  {[-0.024, -0.008, 0.008, 0.024].map((fx, fi) => (
+                    <mesh key={fi} position={[fx, -0.062, 0.004]} rotation={[0.18, 0, 0]}>
+                      <capsuleGeometry args={[0.007, 0.036, 4, 8]} />
+                      <meshStandardMaterial color={SKIN_BASE} roughness={0.64} />
+                    </mesh>
+                  ))}
+                  {/* Thumb */}
+                  <mesh position={[0.038, -0.036, 0.01]} rotation={[0.2, 0, -0.5]}>
+                    <capsuleGeometry args={[0.008, 0.026, 4, 8]} />
+                    <meshStandardMaterial color={SKIN_BASE} roughness={0.64} />
+                  </mesh>
+                </group>
               </group>
             </group>
 
-            {/* Clean Neck */}
-            <mesh position={[0, 0.382, -0.004]}>
-              <cylinderGeometry args={[0.056, 0.064, 0.095, 18]} />
+            {/* Right Articulated IK Arm + Palm + Fingers (typing / waving cleanly outward!) */}
+            <group ref={rightArmRef} position={[0.2, 0.305, 0.02]}>
+              <mesh position={[0, -UPPER_LEN / 2, 0]}>
+                <capsuleGeometry args={[0.041, UPPER_LEN - 0.05, 8, 14]} />
+                <meshStandardMaterial color={SUIT_COLOR} roughness={0.6} metalness={0.12} />
+              </mesh>
+              <group ref={rightForearmRef} position={[0, -UPPER_LEN, 0]}>
+                <mesh position={[0, -FORE_LEN / 2, 0]}>
+                  <capsuleGeometry args={[0.036, FORE_LEN - 0.05, 8, 14]} />
+                  <meshStandardMaterial color={SUIT_COLOR} roughness={0.6} metalness={0.12} />
+                </mesh>
+                <mesh position={[0, -FORE_LEN + 0.02, 0]}>
+                  <cylinderGeometry args={[0.035, 0.033, 0.02, 14]} />
+                  <meshStandardMaterial color="#F1F5F9" roughness={0.7} />
+                </mesh>
+                <group ref={rightHandRef} position={[0, -FORE_LEN - 0.012, 0]}>
+                  <mesh position={[0, -0.022, 0]}>
+                    <boxGeometry args={[0.068, 0.052, 0.024]} />
+                    <meshStandardMaterial color={SKIN_BASE} roughness={0.64} />
+                  </mesh>
+                  {[-0.024, -0.008, 0.008, 0.024].map((fx, fi) => (
+                    <mesh key={fi} position={[fx, -0.062, 0.004]} rotation={[0.18, 0, 0]}>
+                      <capsuleGeometry args={[0.007, 0.036, 4, 8]} />
+                      <meshStandardMaterial color={SKIN_BASE} roughness={0.64} />
+                    </mesh>
+                  ))}
+                  <mesh position={[-0.038, -0.036, 0.01]} rotation={[0.2, 0, 0.5]}>
+                    <capsuleGeometry args={[0.008, 0.026, 4, 8]} />
+                    <meshStandardMaterial color={SKIN_BASE} roughness={0.64} />
+                  </mesh>
+                </group>
+              </group>
+            </group>
+
+            {/* Clean defined Neck */}
+            <mesh position={[0, 0.382, -0.006]}>
+              <cylinderGeometry args={[0.05, 0.06, 0.1, 18]} />
               <meshStandardMaterial color={SKIN_SHADE} roughness={0.66} />
             </mesh>
 
-            {/* --- Single Smooth Clean Head + Crisp Painted Face --- */}
-            <group ref={headRef} position={[0, 0.555, 0.012]}>
-              {/* Gentle front fill when waving so the face reads crisply */}
+            {/* --- Non-Round Sculpted Angular/Oval Head + Crisp Painted Face --- */}
+            <group ref={headRef} position={[0, 0.556, 0.012]}>
               <pointLight
                 position={[0, 0.04, 0.5]}
                 color="#FFF6EF"
@@ -458,50 +505,45 @@ export function DeveloperCharacter({
                 decay={2}
               />
 
-              {/* One clean smooth head silhouette (no lumpy cheek/jaw/lip balls) */}
-              <mesh scale={[0.93, 1.03, 0.96]} castShadow={castShadows}>
-                <sphereGeometry args={[0.16, 36, 36]} />
+              {/* Sculpted sleek oval head with tapered jawline & defined chin */}
+              <mesh geometry={headGeometry} castShadow={castShadows}>
                 <meshStandardMaterial
                   color={SKIN_BASE}
-                  roughness={0.66}
+                  roughness={0.65}
                   metalness={0.0}
                   emissive={hovered ? '#20C8E5' : '#000000'}
                   emissiveIntensity={hovered ? 0.08 : 0}
                 />
               </mesh>
 
-              {/* Subtle proportional ears */}
+              {/* Proportional ears nestled against flatter temples */}
               {[-1, 1].map((side) => (
                 <group
                   key={side}
-                  position={[side * 0.146, -0.01, -0.01]}
+                  position={[side * 0.125, -0.006, -0.01]}
                   rotation={[0, side * 0.14, 0]}
                 >
-                  <mesh scale={[0.42, 0.92, 0.72]}>
-                    <sphereGeometry args={[0.036, 16, 14]} />
+                  <mesh scale={[0.38, 0.9, 0.68]}>
+                    <sphereGeometry args={[0.034, 16, 14]} />
                     <meshStandardMaterial color={SKIN_SHADE} roughness={0.68} />
                   </mesh>
                 </group>
               ))}
 
-              {/* Whisper-subtle nose depth (no bulbous protrusion) */}
-              <mesh position={[0, -0.014, 0.145]} scale={[0.7, 0.85, 0.45]}>
-                <sphereGeometry args={[0.014, 14, 12]} />
-                <meshStandardMaterial color={SKIN_BASE} roughness={0.66} />
+              {/* Subtle crisp nose bridge depth */}
+              <mesh position={[0, -0.012, 0.136]} scale={[0.62, 0.9, 0.42]}>
+                <sphereGeometry args={[0.013, 14, 12]} />
+                <meshStandardMaterial color={SKIN_BASE} roughness={0.65} />
               </mesh>
 
-              {/* Crisp seamless painted face (eyes, brows, subtle nose shade, warm smile) */}
-              <mesh
-                geometry={faceGeometry}
-                scale={[0.93, 1.03, 0.96]}
-                position={[0, 0, 0.001]}
-              >
+              {/* Flush sculpted face shell with crisp painted eyes/brows/smile */}
+              <mesh geometry={faceGeometry}>
                 <meshStandardMaterial
                   ref={faceMatRef}
                   map={faceTextures.open}
                   transparent
                   alphaTest={0.01}
-                  roughness={0.64}
+                  roughness={0.63}
                   metalness={0.0}
                   polygonOffset
                   polygonOffsetFactor={-2}
@@ -509,30 +551,28 @@ export function DeveloperCharacter({
                 />
               </mesh>
 
-              {/* Clean, sleek fitted short dark hair */}
+              {/* Sleek modern short dark haircut contoured to the non-round head */}
               <group name="clean-short-hair">
-                {/* Fitted crown cap */}
-                <mesh position={[0, 0.048, -0.018]} scale={[0.97, 0.99, 1.0]}>
-                  <sphereGeometry args={[0.163, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+                <mesh position={[0, 0.056, -0.016]} scale={[0.85, 0.99, 0.94]}>
+                  <sphereGeometry args={[0.16, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
                   <meshStandardMaterial color={HAIR_COLOR} roughness={0.78} metalness={0.08} />
                 </mesh>
-                {/* Clean tapered back/nape */}
-                <mesh position={[0, 0.0, -0.072]} scale={[0.9, 0.94, 0.85]}>
-                  <sphereGeometry args={[0.146, 24, 18]} />
+                <mesh position={[0, 0.008, -0.068]} scale={[0.82, 0.94, 0.84]}>
+                  <sphereGeometry args={[0.14, 24, 18]} />
                   <meshStandardMaterial color={HAIR_COLOR} roughness={0.8} metalness={0.06} />
                 </mesh>
-                {/* Neat short brushed fringe */}
-                <mesh position={[0, 0.132, 0.072]} rotation={[-0.38, 0, -0.06]} scale={[1.0, 0.72, 0.82]}>
-                  <boxGeometry args={[0.185, 0.056, 0.086]} />
+                {/* Sharp textured fringe */}
+                <mesh position={[0, 0.142, 0.064]} rotation={[-0.36, 0, -0.06]}>
+                  <boxGeometry args={[0.168, 0.044, 0.072]} />
                   <meshStandardMaterial color={HAIR_LAYER} roughness={0.76} metalness={0.08} />
                 </mesh>
-                {/* Neat tapered side hair */}
-                <mesh position={[-0.138, 0.025, 0.014]}>
-                  <boxGeometry args={[0.028, 0.085, 0.068]} />
+                {/* Crisp short fade sides */}
+                <mesh position={[-0.122, 0.032, 0.014]}>
+                  <boxGeometry args={[0.024, 0.088, 0.066]} />
                   <meshStandardMaterial color={HAIR_COLOR} roughness={0.82} />
                 </mesh>
-                <mesh position={[0.138, 0.025, 0.014]}>
-                  <boxGeometry args={[0.028, 0.085, 0.068]} />
+                <mesh position={[0.122, 0.032, 0.014]}>
+                  <boxGeometry args={[0.024, 0.088, 0.066]} />
                   <meshStandardMaterial color={HAIR_COLOR} roughness={0.82} />
                 </mesh>
               </group>

@@ -13,6 +13,7 @@ export interface ZoomTarget {
 interface CameraRigProps {
   reducedMotion: boolean;
   isSoftwareGl: boolean;
+  viewMode: 'room' | 'window';
   zoomTarget: ZoomTarget | null;
   onZoomComplete: () => void;
 }
@@ -21,9 +22,14 @@ const ENTRY_POS = { x: 3.35, y: 2.55, z: 4.85 };
 const REST_POS = { x: 2.05, y: 1.92, z: 2.28 };
 const REST_TARGET = { x: -0.1, y: 1.18, z: -1.42 };
 
+// Standing right beside the window looking out at the animated street & skyline
+const WINDOW_POS = { x: -2.02, y: 1.88, z: -0.32 };
+const WINDOW_TARGET = { x: -8.2, y: 1.25, z: -0.32 };
+
 export function CameraRig({
   reducedMotion,
   isSoftwareGl,
+  viewMode,
   zoomTarget,
   onZoomComplete,
 }: CameraRigProps) {
@@ -31,6 +37,7 @@ export function CameraRig({
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const activeTweens = useRef<gsap.core.Tween[]>([]);
   const hasEnteredRef = useRef(false);
+  const prevViewModeRef = useRef<'room' | 'window'>('room');
 
   const killTweens = () => {
     activeTweens.current.forEach((tw) => tw.kill());
@@ -63,7 +70,7 @@ export function CameraRig({
       x: REST_POS.x,
       y: REST_POS.y,
       z: REST_POS.z,
-      duration: 1.95,
+      duration: 1.85,
       ease: 'power3.inOut',
       onComplete: () => {
         if (controlsRef.current) {
@@ -78,7 +85,7 @@ export function CameraRig({
           x: REST_TARGET.x,
           y: REST_TARGET.y,
           z: REST_TARGET.z,
-          duration: 1.95,
+          duration: 1.85,
           ease: 'power3.inOut',
           onUpdate: () => controls.update(),
         })
@@ -88,6 +95,61 @@ export function CameraRig({
 
     return killTweens;
   }, [camera, reducedMotion]);
+
+  // Smoothly stand up & glide to the window (or back to the desk view!)
+  useEffect(() => {
+    if (!hasEnteredRef.current || zoomTarget) return;
+    if (prevViewModeRef.current === viewMode) return;
+    prevViewModeRef.current = viewMode;
+
+    killTweens();
+    const pos = viewMode === 'window' ? WINDOW_POS : REST_POS;
+    const target = viewMode === 'window' ? WINDOW_TARGET : REST_TARGET;
+    const controls = controlsRef.current;
+
+    if (reducedMotion) {
+      camera.position.set(pos.x, pos.y, pos.z);
+      if (controls) {
+        controls.target.set(target.x, target.y, target.z);
+        controls.update();
+        controls.enabled = true;
+      }
+      return;
+    }
+
+    if (controls) {
+      controls.enabled = false;
+    }
+
+    const posTween = gsap.to(camera.position, {
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      duration: 1.25,
+      ease: 'power3.inOut',
+      onComplete: () => {
+        if (controlsRef.current) {
+          controlsRef.current.enabled = true;
+          controlsRef.current.update();
+        }
+      },
+    });
+
+    const targetTween = controls
+      ? gsap.to(controls.target, {
+          x: target.x,
+          y: target.y,
+          z: target.z,
+          duration: 1.25,
+          ease: 'power3.inOut',
+          onUpdate: () => controls.update(),
+        })
+      : null;
+
+    activeTweens.current = targetTween ? [posTween, targetTween] : [posTween];
+
+    return killTweens;
+  }, [viewMode, camera, reducedMotion, zoomTarget]);
 
   // Zoom into monitor on click -> transition to /desktop
   useEffect(() => {
@@ -129,6 +191,8 @@ export function CameraRig({
     return killTweens;
   }, [zoomTarget, camera, reducedMotion, onZoomComplete]);
 
+  const isWindow = viewMode === 'window';
+
   return (
     <OrbitControls
       ref={controlsRef}
@@ -136,13 +200,13 @@ export function CameraRig({
       enablePan={false}
       enableDamping={!isSoftwareGl}
       dampingFactor={0.06}
-      // Strictly clamped so the user never leaves the room or clips walls
-      minDistance={1.9}
-      maxDistance={4.35}
-      minAzimuthAngle={-0.28}
-      maxAzimuthAngle={1.08}
-      minPolarAngle={0.76}
-      maxPolarAngle={1.52}
+      // Relaxed wide gaze limits when standing at the window overlooking the street!
+      minDistance={isWindow ? 5.2 : 1.9}
+      maxDistance={isWindow ? 7.6 : 4.35}
+      minAzimuthAngle={isWindow ? -Math.PI * 0.92 : -0.35}
+      maxAzimuthAngle={isWindow ? Math.PI * 0.92 : 1.15}
+      minPolarAngle={isWindow ? 0.9 : 0.72}
+      maxPolarAngle={isWindow ? 1.88 : 1.54}
       onStart={() => {
         if (!zoomTarget) {
           killTweens();
